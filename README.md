@@ -10,6 +10,8 @@ Pull requests into `main` run all Go tests and build `nbcon`. Branch protection 
 
 Prebuilt Linux (`.tar.gz`) and Windows (`.zip`) binaries for amd64 and arm64 are on the [releases page](https://github.com/STeffaine/nb-connect/releases). A release is published for each successful build, tagged `v<version>-build.<number>`.
 
+For 64-bit x86 Linux, download and install the latest release: `mkdir -p "$HOME/.local/bin" && curl -fsSL "https://github.com/STeffaine/nb-connect/releases/latest/download/nbcon-linux-amd64.tar.gz" | tar -xzO nbcon > "$HOME/.local/bin/nbcon" && chmod 0755 "$HOME/.local/bin/nbcon"`
+
 | Prerequisite | Needed for |
 | --- | --- |
 | Git | Clone the repository |
