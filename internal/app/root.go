@@ -21,7 +21,7 @@ import (
 	"github.com/steffaine/nb-connect/internal/netbox"
 )
 
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 type dependencies struct {
 	loadConfig      func(string) (config.Config, error)
