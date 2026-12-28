@@ -14,7 +14,7 @@
       {
         packages.default = pkgs.buildGoModule {
           name = "nbcon";
-          version = "0.1.1";
+          version = "0.1.2";
           src = self;
           subPackages = [ "cmd/nbcon" ];
           vendorHash = "sha256-DwCuAxK5Jn3LWTzofuQbLeIhl38UMPkZue6l9tDoSWQ=";
