@@ -21,6 +21,24 @@ import (
 	"github.com/steffaine/nb-connect/internal/netbox"
 )
 
+func TestVersionFlag(t *testing.T) {
+	for _, flag := range []string{"-v", "--version"} {
+		t.Run(flag, func(t *testing.T) {
+			command := newRootCommand(dependencies{})
+			var output bytes.Buffer
+			command.SetOut(&output)
+			command.SetArgs([]string{flag})
+
+			if err := command.ExecuteContext(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if want := "nbcon version " + Version + "\n"; output.String() != want {
+				t.Fatalf("version output = %q, want %q", output.String(), want)
+			}
+		})
+	}
+}
+
 func TestSyncAggregatesMultipleNetBoxServers(t *testing.T) {
 	newServer := func(target string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

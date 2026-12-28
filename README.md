@@ -2,6 +2,8 @@
 
 `nbcon` synchronizes NetBox application services and optionally tagged devices and VMs into a local cache, enriches entries with target metadata, and launches configured SSH and telnet connections. It uses the cache by default, so connection selection works offline after a successful sync.
 
+Run `nbcon -v` (or `nbcon --version`) to print the installed version.
+
 ## Installation
 
 ### Manual Build

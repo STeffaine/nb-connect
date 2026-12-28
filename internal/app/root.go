@@ -20,6 +20,8 @@ import (
 	"github.com/steffaine/nb-connect/internal/netbox"
 )
 
+const Version = "0.1.0"
+
 type dependencies struct {
 	loadConfig      func(string) (config.Config, error)
 	loadCredentials func(string) (config.Credentials, error)
@@ -52,11 +54,13 @@ func newRootCommand(deps dependencies) *cobra.Command {
 	var refresh bool
 	var dryRun bool
 	var last bool
+	var showVersion bool
 
 	root := &cobra.Command{Use: "nbcon [server]", Short: "Launch services discovered from NetBox", Args: cobra.MaximumNArgs(1), SilenceUsage: true}
 	root.PersistentFlags().StringVar(&configPath, "config", "", "path to public configuration")
 	root.PersistentFlags().StringVar(&credentialsPath, "credentials", "", "path to NetBox credentials")
 	root.PersistentFlags().StringVar(&cachePath, "cache", "", "path to service cache")
+	root.Flags().BoolVarP(&showVersion, "version", "v", false, "print the version")
 
 	resolvePaths := func() (string, string, string, error) {
 		if configPath == "" {
@@ -242,6 +246,10 @@ func newRootCommand(deps dependencies) *cobra.Command {
 	connectCommand := &cobra.Command{
 		Use: "connect [server]", Short: "Connect to a cached service", Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
+			if showVersion {
+				_, err := fmt.Fprintf(command.OutOrStdout(), "nbcon version %s\n", Version)
+				return err
+			}
 			configurationPath, _, serviceCachePath, err := resolvePaths()
 			if err != nil {
 				return err
