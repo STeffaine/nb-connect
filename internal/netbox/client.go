@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -87,19 +88,22 @@ func (client *Client) Services(ctx context.Context) ([]Service, error) {
 	return services, nil
 }
 
-func (client *Client) SSHHosts(ctx context.Context, tags []string) ([]Service, error) {
-	devices, err := client.taggedSSHHosts(ctx, "/api/dcim/devices/?limit=100", tags, false)
+func (client *Client) SSHHosts(ctx context.Context, tags []string, preferIP string) ([]Service, error) {
+	if preferIP != "" && preferIP != "ipv4" && preferIP != "ipv6" {
+		return nil, fmt.Errorf("invalid IP preference %q", preferIP)
+	}
+	devices, err := client.taggedSSHHosts(ctx, "/api/dcim/devices/?limit=100", tags, preferIP, false)
 	if err != nil {
 		return nil, fmt.Errorf("query NetBox devices for SSH tags: %w", err)
 	}
-	virtualMachines, err := client.taggedSSHHosts(ctx, "/api/virtualization/virtual-machines/?limit=100", tags, true)
+	virtualMachines, err := client.taggedSSHHosts(ctx, "/api/virtualization/virtual-machines/?limit=100", tags, preferIP, true)
 	if err != nil {
 		return nil, fmt.Errorf("query NetBox virtual machines for SSH tags: %w", err)
 	}
 	return append(devices, virtualMachines...), nil
 }
 
-func (client *Client) taggedSSHHosts(ctx context.Context, path string, tags []string, virtualMachine bool) ([]Service, error) {
+func (client *Client) taggedSSHHosts(ctx context.Context, path string, tags []string, preferIP string, virtualMachine bool) ([]Service, error) {
 	next := path
 	var services []Service
 	for next != "" {
@@ -120,7 +124,7 @@ func (client *Client) taggedSSHHosts(ctx context.Context, path string, tags []st
 			return nil, fmt.Errorf("decode response: %w", err)
 		}
 		for _, target := range page.Results {
-			if service, ok := target.sshService(tags, virtualMachine); ok {
+			if service, ok := target.sshService(tags, preferIP, virtualMachine); ok {
 				services = append(services, service)
 			}
 		}
@@ -237,17 +241,11 @@ type targetRecord struct {
 	Description textValue     `json:"description"`
 }
 
-func (target targetRecord) sshService(tags []string, virtualMachine bool) (Service, bool) {
+func (target targetRecord) sshService(tags []string, preferIP string, virtualMachine bool) (Service, bool) {
 	if !strings.EqualFold(strings.TrimSpace(target.Status.text()), "active") || !hasMatchingTag(target.Tags, tags) {
 		return Service{}, false
 	}
-	primaryIP := target.PrimaryIP.Address
-	if primaryIP == "" {
-		primaryIP = target.PrimaryIP4.Address
-	}
-	if primaryIP == "" {
-		primaryIP = target.PrimaryIP6.Address
-	}
+	primaryIP := target.preferredIP(preferIP)
 	if strings.TrimSpace(target.Name) == "" || strings.TrimSpace(primaryIP) == "" {
 		return Service{}, false
 	}
@@ -268,6 +266,37 @@ func (target targetRecord) sshService(tags []string, virtualMachine bool) (Servi
 		service.Device = target.Name
 	}
 	return service, true
+}
+
+func (target targetRecord) preferredIP(preferIP string) string {
+	primary := target.PrimaryIP.Address
+	ipv4 := target.PrimaryIP4.Address
+	ipv6 := target.PrimaryIP6.Address
+	if preferIP != "" {
+		host, _, _ := strings.Cut(strings.TrimSpace(primary), "/")
+		if ip := net.ParseIP(host); ip != nil {
+			if ip.To4() != nil && ipv4 == "" {
+				ipv4 = primary
+			} else if ip.To4() == nil && ipv6 == "" {
+				ipv6 = primary
+			}
+		}
+		if preferIP == "ipv6" {
+			ipv4, ipv6 = ipv6, ipv4
+		}
+		for _, address := range []string{ipv4, ipv6, primary} {
+			if strings.TrimSpace(address) != "" {
+				return address
+			}
+		}
+		return ""
+	}
+	for _, address := range []string{primary, ipv4, ipv6} {
+		if address != "" {
+			return address
+		}
+	}
+	return ""
 }
 
 func hasMatchingTag(tags []namedObject, wanted []string) bool {

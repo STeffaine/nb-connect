@@ -171,7 +171,7 @@ func newRootCommand(deps dependencies) *cobra.Command {
 			}
 			var serverSSHHosts []netbox.Service
 			if len(configuration.Discovery.SSHTags) > 0 {
-				serverSSHHosts, err = client.SSHHosts(ctx, configuration.Discovery.SSHTags)
+				serverSSHHosts, err = client.SSHHosts(ctx, configuration.Discovery.SSHTags, configuration.Discovery.PreferIP)
 				if err != nil {
 					if serverFilter != "" {
 						return nil, fmt.Errorf("query NetBox server %q: %w", server.Name, err)

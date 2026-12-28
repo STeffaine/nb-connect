@@ -39,6 +39,9 @@ services:
 # discovery:
 #   ssh_tags:
 #     - ssh
+#   # Prefer ipv4 or ipv6; if unavailable, use the other primary IP.
+#   # Unset uses NetBox's primary IP, then IPv4, then IPv6.
+#   prefer_ip: ipv4
 
 ssh:
   # Global SSH settings, used by every NetBox server without its own ssh block.

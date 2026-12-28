@@ -155,6 +155,7 @@ Run `nbcon --show-config` to print the loaded public configuration as YAML, incl
 | `netbox.servers[].ssh` | object | No | unset | Per-server SSH configuration. When set, it fully replaces global `ssh` for that server (it does not merge with global `ssh`). |
 | `services.enabled` | list of strings | No | empty list | NetBox service names to keep in cache and show in selector. Match is case-insensitive and trims surrounding whitespace. Empty list means no services are selected. |
 | `discovery.ssh_tags` | list of strings | No | empty list | NetBox tag names or slugs that create additional SSH entries for active devices and VMs with a primary IP. Matching is case-insensitive; generated entries use port 22 and are added independently of `services.enabled`. |
+| `discovery.prefer_ip` | string | No | unset | For tag-discovered SSH entries, prefer `ipv4` or `ipv6`; if unavailable, use the other primary IP family. Unset uses NetBox's primary IP, then IPv4, then IPv6. Does not affect NetBox service entries. |
 | `ssh.default_user` | string | No | empty string | Default SSH username used for SSH-based services when no per-server `ssh` override applies. Used verbatim as the SSH login name. Practically required for SSH/SSHD connections: an empty user fails every SSH connection with a "no SSH user configured" error. |
 | `ssh.keys` | map | No | empty map | Keyed by username. The entry whose key exactly equals the effective `default_user` (case-sensitive) supplies the identity file; other entries are ignored. |
 | `ssh.keys.<user>.identity_file` | string | No | empty string | Path passed to `ssh -i` for that user. Only `~` and `~/...` are expanded to the home directory; `$HOME`, `~otheruser/`, and other forms are used as-is. |
@@ -162,6 +163,14 @@ Run `nbcon --show-config` to print the loaded public configuration as YAML, incl
 | `ping.count` | integer | No | `4` | Number of ICMP echo requests for `ping -c` in the launcher network overlay. Unset or `0` selects `4`; negative values are rejected. |
 | `launcher.info_panel_open_by_default` | boolean | No | `true` | Whether launcher info panel starts open when layout has room. |
 | `filters` | list of objects | No | empty list | Saved filter presets for the selector. Created automatically when you save a preset with `s` in the filter menu. |
+
+For example, to prefer IPv4 for tagged SSH hosts with the NixOS module:
+
+```nix
+services.nbcon.settings.discovery.prefer_ip = "ipv4";
+```
+
+Rebuild with the updated `nbcon` package and run `nbcon sync` to update cached endpoints.
 
 Per-server SSH block uses the same schema as global `ssh`. Because replacement is whole-block, a server with an `ssh` block that omits `default_user` has no SSH user even when the global block sets one.
 

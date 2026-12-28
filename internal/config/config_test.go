@@ -61,6 +61,21 @@ func TestLoadUsesDefaultTTL(t *testing.T) {
 	}
 }
 
+func TestLoadDiscoveryIPPreference(t *testing.T) {
+	for _, value := range []string{"ipv4", "ipv6", " IPV4 "} {
+		t.Run(value, func(t *testing.T) {
+			path := writeFile(t, "config.yaml", "netbox:\n  servers:\n    - name: production\n      url: https://netbox.example.test\ndiscovery:\n  prefer_ip: \""+value+"\"\n")
+			configuration, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := configuration.Discovery.PreferIP, strings.ToLower(strings.TrimSpace(value)); got != want {
+				t.Fatalf("PreferIP = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestLoadLauncherDefaults(t *testing.T) {
 	path := writeFile(t, "config.yaml", "netbox:\n  servers:\n    - name: production\n      url: https://netbox.example.test\n")
 	configuration, err := Load(path)
@@ -106,6 +121,7 @@ func TestLoadRejectsInvalidConfiguration(t *testing.T) {
 		{name: "invalid URL scheme", contents: "netbox:\n  servers:\n    - name: production\n      url: netbox.example.test\n", want: "netbox.servers[0].url must start"},
 		{name: "invalid TTL", contents: "netbox:\n  servers:\n    - name: production\n      url: https://netbox.example.test\ncache:\n  ttl: tomorrow\n", want: "parse cache.ttl"},
 		{name: "invalid ping count", contents: "netbox:\n  servers:\n    - name: production\n      url: https://netbox.example.test\nping:\n  count: -1\n", want: "ping.count must be greater than zero"},
+		{name: "invalid IP preference", contents: "netbox:\n  servers:\n    - name: production\n      url: https://netbox.example.test\ndiscovery:\n  prefer_ip: ipv5\n", want: "discovery.prefer_ip must be ipv4 or ipv6"},
 		{name: "invalid YAML", contents: "netbox: [\n", want: "parse configuration"},
 	}
 

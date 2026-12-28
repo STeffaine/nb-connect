@@ -406,7 +406,7 @@ func TestSyncAddsTaggedActiveSSHHostsAlongsideEnabledServices(t *testing.T) {
 		case "/api/dcim/devices/":
 			_, _ = response.Write([]byte(`{"next":null,"results":[{"name":"router-01","status":{"value":"active","label":"Active"},"tags":[{"name":"ssh"}],"primary_ip":{"address":"192.0.2.10/24"}}]}`))
 		case "/api/virtualization/virtual-machines/":
-			_, _ = response.Write([]byte(`{"next":null,"results":[{"name":"vm-01","status":"active","tags":[{"slug":"ssh"}],"primary_ip":{"address":"192.0.2.11/24"}}]}`))
+			_, _ = response.Write([]byte(`{"next":null,"results":[{"name":"vm-01","status":"active","tags":[{"slug":"ssh"}],"primary_ip":{"address":"2001:db8::11/64"},"primary_ip4":{"address":"192.0.2.11/24"},"primary_ip6":{"address":"2001:db8::11/64"}}]}`))
 		default:
 			t.Fatalf("unexpected request path %q", request.URL.Path)
 		}
@@ -414,7 +414,7 @@ func TestSyncAddsTaggedActiveSSHHostsAlongsideEnabledServices(t *testing.T) {
 	defer server.Close()
 
 	directory := t.TempDir()
-	configPath := writeTestFile(t, directory, "config.yaml", "netbox:\n  servers:\n    - name: production\n      url: "+server.URL+"\nservices:\n  enabled: [https]\ndiscovery:\n  ssh_tags: [ssh]\n")
+	configPath := writeTestFile(t, directory, "config.yaml", "netbox:\n  servers:\n    - name: production\n      url: "+server.URL+"\nservices:\n  enabled: [https]\ndiscovery:\n  ssh_tags: [ssh]\n  prefer_ip: ipv4\nssh:\n  default_user: ops\n")
 	credentialsPath := writeTestFile(t, directory, "credentials.yaml", "netbox:\n  servers:\n    production:\n      token: example-token\n")
 	cachePath := filepath.Join(directory, "services.json")
 
@@ -437,6 +437,13 @@ func TestSyncAddsTaggedActiveSSHHostsAlongsideEnabledServices(t *testing.T) {
 	}
 	if got := snapshot.Services[2].Endpoints()[0]; got != "192.0.2.11:22" {
 		t.Fatalf("VM endpoint = %q", got)
+	}
+	output.Reset()
+	if err := Run(context.Background(), []string{"--config", configPath, "--cache", cachePath, "connect", "--target", "vm-01", "--service", "ssh", "--dry-run"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "ssh \"ops@192.0.2.11\" \"-p\" \"22\"\n"; got != want {
+		t.Fatalf("connect output = %q, want %q", got, want)
 	}
 }
 

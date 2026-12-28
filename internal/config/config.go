@@ -37,7 +37,8 @@ type ServicesConfig struct {
 }
 
 type DiscoveryConfig struct {
-	SSHTags []string `yaml:"ssh_tags"`
+	SSHTags  []string `yaml:"ssh_tags"`
+	PreferIP string   `yaml:"prefer_ip"`
 }
 
 type SSHConfig struct {
@@ -131,6 +132,13 @@ func Load(path string) (Config, error) {
 		if !strings.HasPrefix(server.URL, "https://") && !strings.HasPrefix(server.URL, "http://") {
 			return Config{}, fmt.Errorf("netbox.servers[%d].url must start with http:// or https://", index)
 		}
+	}
+
+	raw.Discovery.PreferIP = strings.ToLower(strings.TrimSpace(raw.Discovery.PreferIP))
+	switch raw.Discovery.PreferIP {
+	case "", "ipv4", "ipv6":
+	default:
+		return Config{}, errors.New("discovery.prefer_ip must be ipv4 or ipv6")
 	}
 
 	ttl := 15 * time.Minute

@@ -96,7 +96,7 @@ func TestSSHHostsSelectsActiveTaggedDevicesAndVirtualMachinesByPrimaryIP(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	services, err := client.SSHHosts(context.Background(), []string{" ssh "})
+	services, err := client.SSHHosts(context.Background(), []string{" ssh "}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +111,35 @@ func TestSSHHostsSelectsActiveTaggedDevicesAndVirtualMachinesByPrimaryIP(t *test
 	}
 	if got := services[2]; got.VM != "vm-01" || got.Endpoints()[0] != "[2001:db8::1]:22" || got.Tenant != "ops" {
 		t.Fatalf("VM entry = %#v", got)
+	}
+}
+
+func TestSSHHostIPPreference(t *testing.T) {
+	tests := []struct {
+		name     string
+		preferIP string
+		primary  string
+		ipv4     string
+		ipv6     string
+		want     string
+	}{
+		{name: "default uses NetBox primary", primary: "2001:db8::1/64", ipv4: "192.0.2.1/24", ipv6: "2001:db8::1/64", want: "2001:db8::1/64"},
+		{name: "default falls back to IPv4", ipv4: "192.0.2.1/24", ipv6: "2001:db8::1/64", want: "192.0.2.1/24"},
+		{name: "prefer IPv4", preferIP: "ipv4", primary: "2001:db8::1/64", ipv4: "192.0.2.1/24", ipv6: "2001:db8::1/64", want: "192.0.2.1/24"},
+		{name: "prefer IPv6", preferIP: "ipv6", primary: "192.0.2.1/24", ipv4: "192.0.2.1/24", ipv6: "2001:db8::1/64", want: "2001:db8::1/64"},
+		{name: "IPv4 preference falls back to IPv6", preferIP: "ipv4", ipv6: "2001:db8::1/64", want: "2001:db8::1/64"},
+		{name: "IPv6 preference falls back to IPv4", preferIP: "ipv6", ipv4: "192.0.2.1/24", want: "192.0.2.1/24"},
+		{name: "primary alone satisfies preference", preferIP: "ipv4", primary: "192.0.2.1/24", ipv6: "2001:db8::1/64", want: "192.0.2.1/24"},
+		{name: "primary alone is fallback", preferIP: "ipv6", primary: "192.0.2.1/24", want: "192.0.2.1/24"},
+		{name: "no address", preferIP: "ipv4"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			target := targetRecord{PrimaryIP: ipAddress{Address: test.primary}, PrimaryIP4: ipAddress{Address: test.ipv4}, PrimaryIP6: ipAddress{Address: test.ipv6}}
+			if got := target.preferredIP(test.preferIP); got != test.want {
+				t.Fatalf("preferredIP(%q) = %q, want %q", test.preferIP, got, test.want)
+			}
+		})
 	}
 }
 
