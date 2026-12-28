@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          # Output stays outside the checkout so Go does not mark the binaries as modified.
+          build="$RUNNER_TEMP/build"
+          dist="$RUNNER_TEMP/dist"
+          mkdir "$dist"
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" go build -trimpath -o "$build/nbcon" ./cmd/nbcon
+            tar -czf "$dist/nbcon-linux-$arch.tar.gz" LICENSE -C "$build" nbcon
+
+            GOOS=windows GOARCH="$arch" go build -trimpath -o "$build/nbcon.exe" ./cmd/nbcon
+            zip -j "$dist/nbcon-windows-$arch.zip" "$build/nbcon.exe" LICENSE
+          done
+          cd "$dist"
+          sha256sum -- * > checksums.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(go run ./cmd/nbcon --version | awk '{print $3}')"
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" "$RUNNER_TEMP"/dist/* \
+            --target "$GITHUB_SHA" \
+            --title "nbcon $tag" \
+            --generate-notes

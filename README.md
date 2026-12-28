@@ -6,6 +6,8 @@ A **server** is a NetBox instance, a **target** is a device or VM, a **service**
 
 ## Installation
 
+Prebuilt Linux (`.tar.gz`) and Windows (`.zip`) binaries for amd64 and arm64 are on the [releases page](https://github.com/STeffaine/nb-connect/releases). A release is published for each successful build, tagged `v<version>-build.<number>`.
+
 | Prerequisite | Needed for |
 | --- | --- |
 | Git | Clone the repository |
@@ -28,7 +30,7 @@ mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/nb-connect"
 
 The config-directory command uses the Linux default; use the OS user config directory on other systems.
 
-The source has no OS allowlist. These manual instructions target Unix-like systems; Windows support is not verified. The application invokes local `ssh`/`telnet` clients, and the optional TUI network check uses `ping -c` and `traceroute`. No published release binaries were found; build from source or use the Nix flake.
+The source has no OS allowlist. These manual instructions target Unix-like systems; Windows support is not verified. The application invokes local `ssh`/`telnet` clients, and the optional TUI network check uses `ping -c` and `traceroute`. Windows release binaries are cross-compiled and not tested on Windows.
 
 For a user-only installation:
 
