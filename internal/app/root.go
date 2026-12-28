@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/steffaine/nb-connect/internal/cache"
 	"github.com/steffaine/nb-connect/internal/config"
@@ -55,6 +56,7 @@ func newRootCommand(deps dependencies) *cobra.Command {
 	var dryRun bool
 	var last bool
 	var showVersion bool
+	var showConfig bool
 
 	root := &cobra.Command{Use: "nbcon [server]", Short: "Launch services discovered from NetBox", Args: cobra.MaximumNArgs(1), SilenceUsage: true}
 	root.PersistentFlags().StringVar(&configPath, "config", "", "path to public configuration")
@@ -62,17 +64,24 @@ func newRootCommand(deps dependencies) *cobra.Command {
 	root.PersistentFlags().StringVar(&cachePath, "cache", "", "path to service cache")
 	root.Flags().BoolVarP(&showVersion, "version", "v", false, "print the version")
 
-	resolvePaths := func() (string, string, string, error) {
+	resolveConfigPath := func() (string, error) {
 		if configPath == "" {
 			if path := strings.TrimSpace(os.Getenv("NBCON_CONFIG")); path != "" {
 				configPath = path
 			} else {
 				path, err := deps.defaultConfig()
 				if err != nil {
-					return "", "", "", err
+					return "", err
 				}
 				configPath = path
 			}
+		}
+		return configPath, nil
+	}
+
+	resolvePaths := func() (string, string, string, error) {
+		if _, err := resolveConfigPath(); err != nil {
+			return "", "", "", err
 		}
 		if credentialsPath == "" {
 			if path := strings.TrimSpace(os.Getenv("NBCON_CREDENTIALS")); path != "" {
@@ -250,6 +259,22 @@ func newRootCommand(deps dependencies) *cobra.Command {
 				_, err := fmt.Fprintf(command.OutOrStdout(), "nbcon version %s\n", Version)
 				return err
 			}
+			if showConfig {
+				path, err := resolveConfigPath()
+				if err != nil {
+					return err
+				}
+				configuration, err := deps.loadConfig(path)
+				if err != nil {
+					return err
+				}
+				contents, err := yaml.Marshal(configuration)
+				if err != nil {
+					return fmt.Errorf("encode configuration: %w", err)
+				}
+				_, err = command.OutOrStdout().Write(contents)
+				return err
+			}
 			configurationPath, _, serviceCachePath, err := resolvePaths()
 			if err != nil {
 				return err
@@ -319,6 +344,7 @@ func newRootCommand(deps dependencies) *cobra.Command {
 	connectCommand.Flags().BoolVar(&refresh, "refresh", false, "synchronize from NetBox before connecting")
 	connectCommand.Flags().BoolVar(&dryRun, "dry-run", false, "print the SSH command without executing it")
 	connectCommand.Flags().BoolVar(&connectDebugAPI, "debug-api", false, "print NetBox API requests and response bodies when used with --refresh")
+	connectCommand.Flags().BoolVar(&showConfig, "show-config", false, "print the effective public configuration")
 	root.AddCommand(connectCommand)
 	root.Flags().AddFlagSet(connectCommand.Flags())
 	root.RunE = connectCommand.RunE

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/steffaine/nb-connect/internal/cache"
 	"github.com/steffaine/nb-connect/internal/config"
@@ -36,6 +37,118 @@ func TestVersionFlag(t *testing.T) {
 				t.Fatalf("version output = %q, want %q", output.String(), want)
 			}
 		})
+	}
+}
+
+func TestShowConfig(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig := func(name, server, ttl string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		content := fmt.Sprintf("netbox:\n  servers:\n    - name: ' %s '\n      url: 'https://example.com///'\n      ssh:\n        default_user: server-user\n        keys:\n          server-user:\n            identity_file: ~/server_key\nssh:\n  default_user: admin\n  keys:\n    admin:\n      identity_file: ~/id_test\ncache:\n  ttl: %s\nfilters:\n  - name: ' test '\n", server, ttl)
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	defaultPath := writeConfig("default.yaml", "default", "")
+	envPath := writeConfig("env.yaml", "environment", "")
+	flagPath := writeConfig("flag.yaml", "flag", "7m")
+	t.Setenv("HOME", dir)
+	t.Setenv("NBCON_CONFIG", envPath)
+
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		env        string
+		wantServer string
+		wantTTL    string
+	}{
+		{name: "flag overrides environment", args: []string{"--config", flagPath}, env: envPath, wantServer: "flag", wantTTL: "7m0s"},
+		{name: "connect", args: []string{"connect"}, env: envPath, wantServer: "environment", wantTTL: "15m0s"},
+		{name: "environment", env: envPath, wantServer: "environment", wantTTL: "15m0s"},
+		{name: "default", env: " ", wantServer: "default", wantTTL: "15m0s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("NBCON_CONFIG", tc.env)
+			command := newRootCommand(dependencies{
+				loadConfig:    config.Load,
+				defaultConfig: func() (string, error) { return defaultPath, nil },
+			})
+			var output bytes.Buffer
+			command.SetOut(&output)
+			command.SetArgs(append([]string{"--show-config"}, tc.args...))
+			if err := command.ExecuteContext(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				NetBox config.NetBoxConfig `yaml:"netbox"`
+				SSH    config.SSHConfig    `yaml:"ssh"`
+				Cache  struct {
+					TTL string `yaml:"ttl"`
+				} `yaml:"cache"`
+				Ping     config.PingConfig     `yaml:"ping"`
+				Launcher config.LauncherConfig `yaml:"launcher"`
+				Filters  []config.FilterPreset `yaml:"filters"`
+			}
+			if err := yaml.Unmarshal(output.Bytes(), &got); err != nil {
+				t.Fatalf("parse output: %v", err)
+			}
+			if len(got.NetBox.Servers) != 1 || got.NetBox.Servers[0].Name != tc.wantServer || got.NetBox.Servers[0].URL != "https://example.com" {
+				t.Errorf("servers = %#v", got.NetBox.Servers)
+			}
+			if len(got.NetBox.Servers) == 1 && (got.NetBox.Servers[0].SSH == nil || got.NetBox.Servers[0].SSH.Keys["server-user"].IdentityFile != filepath.Join(dir, "server_key")) {
+				t.Errorf("server SSH override = %#v", got.NetBox.Servers[0].SSH)
+			}
+			if got.Cache.TTL != tc.wantTTL || got.Ping.Count != 4 || !got.Launcher.InfoPanelOpenByDefault {
+				t.Errorf("defaults: ttl=%q ping=%d launcher=%v", got.Cache.TTL, got.Ping.Count, got.Launcher.InfoPanelOpenByDefault)
+			}
+			if got.SSH.Keys["admin"].IdentityFile != filepath.Join(dir, "id_test") || len(got.Filters) != 1 || got.Filters[0].Name != "test" || got.Filters[0].Match != "all" {
+				t.Errorf("normalized SSH/filters = %#v / %#v", got.SSH, got.Filters)
+			}
+			if strings.Contains(output.String(), "token:") {
+				t.Errorf("output includes credentials: %s", output.String())
+			}
+			roundTrip := filepath.Join(t.TempDir(), "output.yaml")
+			if err := os.WriteFile(roundTrip, output.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := config.Load(roundTrip); err != nil {
+				t.Fatalf("output is not a valid config: %v", err)
+			}
+		})
+	}
+}
+
+func TestShowConfigReportsLoadError(t *testing.T) {
+	want := errors.New("configuration failed")
+	command := newRootCommand(dependencies{
+		loadConfig: func(string) (config.Config, error) { return config.Config{}, want },
+	})
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{"--show-config", "--config", "missing.yaml"})
+	if err := command.ExecuteContext(context.Background()); !errors.Is(err, want) {
+		t.Fatalf("error = %v, want %v", err, want)
+	}
+}
+
+type failingWriter struct{ err error }
+
+func (writer failingWriter) Write([]byte) (int, error) {
+	return 0, writer.err
+}
+
+func TestShowConfigReportsOutputError(t *testing.T) {
+	want := errors.New("output failed")
+	command := newRootCommand(dependencies{
+		loadConfig: func(string) (config.Config, error) { return config.Config{}, nil },
+	})
+	command.SetOut(failingWriter{err: want})
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{"--show-config", "--config", "config.yaml"})
+	if err := command.ExecuteContext(context.Background()); !errors.Is(err, want) {
+		t.Fatalf("error = %v, want %v", err, want)
 	}
 }
 

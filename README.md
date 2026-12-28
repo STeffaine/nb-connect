@@ -143,6 +143,8 @@ This section documents every supported configuration option and how `nbcon` reso
 	- Credentials: `<directory of config path>/credentials.yaml`
 	- Cache: `${XDG_CACHE_HOME:-~/.cache}/nb-connect/services.json`
 
+Run `nbcon --show-config` to print the loaded public configuration as YAML, including defaults and normalized values. Use `--config` or `NBCON_CONFIG` to select the file. The command does not read or display credentials, and does not access NetBox or the cache. Per-server SSH settings are shown only when explicitly configured; otherwise the global `ssh` block applies.
+
 ### `config.yaml` options
 
 | Key | Type | Required | Default | Details |

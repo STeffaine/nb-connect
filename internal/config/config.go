@@ -50,7 +50,7 @@ type SSHKeyConfig struct {
 }
 
 type CacheConfig struct {
-	TTL time.Duration `yaml:"-"`
+	TTL time.Duration `yaml:"ttl"`
 }
 
 type PingConfig struct {
