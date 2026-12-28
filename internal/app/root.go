@@ -30,14 +30,16 @@ type dependencies struct {
 	defaultCache    func() (string, error)
 	newClient       func(string, string) (*netbox.Client, error)
 	now             func() time.Time
+	isInteractive   func(io.Reader) bool
 }
 
 func NewRootCommand() *cobra.Command {
 	return newRootCommand(dependencies{
 		loadConfig: config.Load, loadCredentials: config.LoadCredentials,
 		defaultConfig: config.DefaultConfigPath, defaultCache: cache.DefaultPath,
-		newClient: func(url, token string) (*netbox.Client, error) { return netbox.NewClient(url, token, nil) },
-		now:       time.Now,
+		newClient:     func(url, token string) (*netbox.Client, error) { return netbox.NewClient(url, token, nil) },
+		now:           time.Now,
+		isInteractive: isTerminal,
 	})
 }
 
@@ -57,6 +59,7 @@ func newRootCommand(deps dependencies) *cobra.Command {
 	var last bool
 	var showVersion bool
 	var showConfig bool
+	var setup bool
 
 	root := &cobra.Command{Use: "nbcon [server]", Short: "Launch services discovered from NetBox", Args: cobra.MaximumNArgs(1), SilenceUsage: true}
 	root.PersistentFlags().StringVar(&configPath, "config", "", "path to public configuration")
@@ -102,6 +105,14 @@ func newRootCommand(deps dependencies) *cobra.Command {
 			}
 		}
 		return configPath, credentialsPath, cachePath, nil
+	}
+
+	offerSetup := func(command *cobra.Command) (bool, error) {
+		configurationPath, credentialPath, _, err := resolvePaths()
+		if err != nil {
+			return false, err
+		}
+		return offerExampleFiles(command, deps.isInteractive, configSetupFile(configurationPath), credentialsSetupFile(credentialPath))
 	}
 
 	refreshServices := func(ctx context.Context, debugOutput io.Writer, serverFilter string) ([]netbox.Service, error) {
@@ -246,6 +257,9 @@ func newRootCommand(deps dependencies) *cobra.Command {
 			if len(args) > 0 {
 				serverFilter = args[0]
 			}
+			if created, err := offerSetup(command); err != nil || created {
+				return err
+			}
 			return syncServices(command, debugAPI, serverFilter)
 		},
 	}
@@ -259,9 +273,19 @@ func newRootCommand(deps dependencies) *cobra.Command {
 				_, err := fmt.Fprintf(command.OutOrStdout(), "nbcon version %s\n", Version)
 				return err
 			}
+			if setup {
+				configurationPath, credentialPath, _, err := resolvePaths()
+				if err != nil {
+					return err
+				}
+				return runSetup(command, configSetupFile(configurationPath), credentialsSetupFile(credentialPath))
+			}
 			if showConfig {
 				path, err := resolveConfigPath()
 				if err != nil {
+					return err
+				}
+				if created, err := offerExampleFiles(command, deps.isInteractive, configSetupFile(path)); err != nil || created {
 					return err
 				}
 				configuration, err := deps.loadConfig(path)
@@ -273,6 +297,9 @@ func newRootCommand(deps dependencies) *cobra.Command {
 					return fmt.Errorf("encode configuration: %w", err)
 				}
 				_, err = command.OutOrStdout().Write(contents)
+				return err
+			}
+			if created, err := offerSetup(command); err != nil || created {
 				return err
 			}
 			configurationPath, _, serviceCachePath, err := resolvePaths()
@@ -345,6 +372,7 @@ func newRootCommand(deps dependencies) *cobra.Command {
 	connectCommand.Flags().BoolVar(&dryRun, "dry-run", false, "print the SSH command without executing it")
 	connectCommand.Flags().BoolVar(&connectDebugAPI, "debug-api", false, "print NetBox API requests and response bodies when used with --refresh")
 	connectCommand.Flags().BoolVar(&showConfig, "show-config", false, "print the effective public configuration")
+	connectCommand.Flags().BoolVar(&setup, "setup", false, "create missing config and credentials files from the examples, then exit")
 	root.AddCommand(connectCommand)
 	root.Flags().AddFlagSet(connectCommand.Flags())
 	root.RunE = connectCommand.RunE

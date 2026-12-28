@@ -58,6 +58,10 @@ install -m 0600 credentials.example.yaml "$config_dir/credentials.yaml"
 chmod 0700 "$config_dir"
 ```
 
+Alternatively, run `nbcon`: if the config or credentials file is missing, `nbcon`, `nbcon connect`, and `nbcon sync` name it and offer to create it from the example (default: no). Existing files are never overwritten, and there is no prompt when stdin is not a terminal. After creating files the command exits so you can edit them. `--show-config` checks only the config file.
+
+Run `nbcon --setup` to trigger this yourself. It reports files that already exist, asks before creating any missing ones, and exits. Unlike the automatic check, it also reads the answer from piped input.
+
 Set the NetBox URL and token, the enabled service names, and the SSH login user. Replace the sample values:
 
 `config.yaml`
@@ -294,6 +298,7 @@ The module exports `NBCON_CONFIG` and `NBCON_CREDENTIALS`; it exports `NBCON_CAC
 | `--refresh` | Sync all configured servers before connecting. | `false` |
 | `--dry-run` | Print the generated SSH or Telnet invocation. | `false` |
 | `--debug-api` | Print NetBox request URLs and response status/bodies to stderr. On `connect`, works with `--refresh`. | `false` |
+| `--setup` | Create missing config and credentials files from the examples after confirmation, then exit. | `false` |
 | `--show-config` | Print loaded public config with defaults; does not read credentials or cache. | `false` |
 | `--version`, `-v` | Print application version (root command). | `false` |
 | `--help`, `-h` | Show command help. | — |
