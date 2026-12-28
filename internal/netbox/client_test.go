@@ -64,6 +64,56 @@ func TestServicesFollowsPaginationAndNormalizesAddresses(t *testing.T) {
 	}
 }
 
+func TestSSHHostsSelectsActiveTaggedDevicesAndVirtualMachinesByPrimaryIP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		response.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/api/dcim/devices/":
+			if request.URL.Query().Get("page") == "2" {
+				_, _ = response.Write([]byte(`{"next":null,"results":[
+					{"name":"router-05","status":"active","tags":[{"slug":"ssh"}],"primary_ip":{"address":"192.0.2.15/24"}}
+				]}`))
+				return
+			}
+			_, _ = response.Write([]byte(`{"next":"/api/dcim/devices/?limit=100&page=2","results":[
+				{"name":"router-01","status":{"value":"active","label":"Active"},"tags":[{"name":"SSH"}],"primary_ip":{"address":"192.0.2.10/24"},"site":{"name":"HQ"}},
+				{"name":"router-02","status":{"value":"offline","label":"Offline"},"tags":[{"slug":"ssh"}],"primary_ip":{"address":"192.0.2.11/24"}},
+				{"name":"router-03","status":"active","tags":[{"slug":"ssh"}]},
+				{"name":"router-04","status":"active","tags":[{"slug":"console"}],"primary_ip":{"address":"192.0.2.14/24"}}
+			]}`))
+		case "/api/virtualization/virtual-machines/":
+			_, _ = response.Write([]byte(`{"next":null,"results":[
+				{"name":"vm-01","status":"active","tags":[{"slug":"ssh"}],"primary_ip6":{"address":"2001:db8::1/64"},"tenant":{"name":"ops"}}
+			]}`))
+		default:
+			t.Errorf("unexpected request path %q", request.URL.Path)
+			response.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, "example", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	services, err := client.SSHHosts(context.Background(), []string{" ssh "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(services) != 3 {
+		t.Fatalf("SSHHosts() returned %d entries, want 3: %#v", len(services), services)
+	}
+	if got := services[0]; got.Device != "router-01" || got.Name != "ssh" || got.Protocol != "tcp" || got.Endpoints()[0] != "192.0.2.10:22" || got.Site != "HQ" {
+		t.Fatalf("device entry = %#v", got)
+	}
+	if got := services[1]; got.Device != "router-05" || got.Endpoints()[0] != "192.0.2.15:22" {
+		t.Fatalf("paginated device entry = %#v", got)
+	}
+	if got := services[2]; got.VM != "vm-01" || got.Endpoints()[0] != "[2001:db8::1]:22" || got.Tenant != "ops" {
+		t.Fatalf("VM entry = %#v", got)
+	}
+}
+
 func TestValidateRejectsUnauthorizedToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.WriteHeader(http.StatusUnauthorized)

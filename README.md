@@ -1,6 +1,6 @@
 # nb-connect
 
-`nbcon` synchronizes NetBox application services into a local cache, enriches them with parent target metadata, and launches configured SSH and telnet services. It uses the cache by default, so connection selection works offline after a successful sync.
+`nbcon` synchronizes NetBox application services and optionally tagged devices and VMs into a local cache, enriches entries with target metadata, and launches configured SSH and telnet connections. It uses the cache by default, so connection selection works offline after a successful sync.
 
 ## Installation
 
@@ -102,7 +102,7 @@ go build -o nbcon ./cmd/nbcon
 
 ### Multiple NetBox servers
 
-Configure each NetBox instance with a unique name and provide a matching token in the credentials file. `nbcon sync` validates and queries every configured server, then writes their combined services to the local cache. The `list` output includes the server name so duplicate targets are distinguishable. Run `nbcon sync <server>` (for example, `nbcon sync lab`) to synchronize only that server; cached services for other servers are left unchanged.
+Configure each NetBox instance with a unique name and provide a matching token in the credentials file. `nbcon sync` validates and queries every configured server, then writes their combined entries to the local cache. The `list` output includes the server name so duplicate targets are distinguishable. Run `nbcon sync <server>` (for example, `nbcon sync lab`) to synchronize only that server; cached entries for other servers are left unchanged.
 
 ```yaml
 # config.yaml
@@ -150,6 +150,7 @@ This section documents every supported configuration option and how `nbcon` reso
 | `netbox.servers[].url` | string | Yes | none | NetBox base URL. Must start with `http://` or `https://`. Leading/trailing whitespace is trimmed and trailing `/` is removed. Do not include `/api/`. |
 | `netbox.servers[].ssh` | object | No | unset | Per-server SSH configuration. When set, it fully replaces global `ssh` for that server (it does not merge with global `ssh`). |
 | `services.enabled` | list of strings | No | empty list | NetBox service names to keep in cache and show in selector. Match is case-insensitive and trims surrounding whitespace. Empty list means no services are selected. |
+| `discovery.ssh_tags` | list of strings | No | empty list | NetBox tag names or slugs that create additional SSH entries for active devices and VMs with a primary IP. Matching is case-insensitive; generated entries use port 22 and are added independently of `services.enabled`. |
 | `ssh.default_user` | string | No | empty string | Default SSH username used for SSH-based services when no per-server `ssh` override applies. Used verbatim as the SSH login name. Practically required for SSH/SSHD connections: an empty user fails every SSH connection with a "no SSH user configured" error. |
 | `ssh.keys` | map | No | empty map | Keyed by username. The entry whose key exactly equals the effective `default_user` (case-sensitive) supplies the identity file; other entries are ignored. |
 | `ssh.keys.<user>.identity_file` | string | No | empty string | Path passed to `ssh -i` for that user. Only `~` and `~/...` are expanded to the home directory; `$HOME`, `~otheruser/`, and other forms are used as-is. |
@@ -229,8 +230,8 @@ Module exports:
 
 ## User Guide
 
-1. Copy the example configuration files as shown above. Set each NetBox server URL, add its matching API token, and choose the service names that `nbcon` should expose in `services.enabled`.
-2. Run `nbcon sync` to validate the configured servers and save their enabled services locally. Repeat this whenever NetBox service data changes.
+1. Copy the example configuration files as shown above. Set each NetBox server URL, add its matching API token, and choose the service names that `nbcon` should expose in `services.enabled`. Optionally set `discovery.ssh_tags` to add SSH entries for active tagged devices and VMs using their primary IP.
+2. Run `nbcon sync` to validate the configured servers and save their enabled services and configured tagged-host entries locally. Repeat this whenever NetBox data changes.
 3. Run `nbcon` to open the cached service selector, or `nbcon <server>` (e.g., `nbcon server-a`) to open the selector pre-filtered to entries from that NetBox instance. Press `/` to search services, or `f` to filter by NetBox server, tenant, site, and role. In the filter menu, use `j`/`k` or arrow keys to choose a filter category, press Tab to move to its values, then use `j`/`k` or arrow keys to navigate and Space or Enter to select values. Press Tab again to return to filter categories. Press `/` to search values; while searching, use arrow keys to navigate results, Space to select more values, and Enter to select and return to the options. Press `a` to switch between matching all selected filter categories and any selected category. Press `d` to remove all filters. Press `s` to save the current filters as a named preset in `config.yaml`, or `p` to browse saved presets in a picker (`1`–`9` or `Enter` applies the preset and returns to the list; `r` deletes the highlighted preset after a `y`/`n` confirmation). Press `q` to return to the list with your filter selections kept. Select with Enter (or `1`–`9`), press `m` to star a favorite, `p` to ping and traceroute the selected endpoint, `i` for details, and Esc to exit without connecting. `q` never quits; Esc quits from anywhere. See Selector keys below for the full list.
 4. For automation, use `nbcon connect --target <target> --service <service>` (the `connect` word may be omitted). Add `--server <name>` or pass the server positional argument when targets are duplicated across NetBox instances, and use `--dry-run` to inspect the local connection command first.
 5. Run `nbcon -l` (`--last`) to skip the launcher and reconnect to the most recent launcher connection still in the cache; it cannot be combined with `--target`, `--service`, `--endpoint`, or `--preset`.
@@ -362,7 +363,7 @@ Use `--config`, `--credentials`, and `--cache` to override the default paths. Yo
 
 ### Synchronization and the cache
 
-`nbcon sync` validates every configured server with `GET /api/status/`, then downloads all application services from `GET /api/ipam/services/?limit=100`, following `next` pages until exhausted. Each unique parent device or virtual machine is fetched once and reused for its sibling services, contributing the cached `site`, `role`, `tenant`, `platform`, `status`, and `description` fields. Tokens starting with `nbt_` are sent as `Authorization: Bearer <token>`; all other tokens use `Authorization: Token <token>`. Downloaded services are filtered by `services.enabled` (case-insensitive, surrounding whitespace ignored); an empty list caches nothing. A successful sync prints `Connected to NetBox`, `Found N services`, and `Cache updated`.
+`nbcon sync` validates every configured server with `GET /api/status/`, then downloads all application services from `GET /api/ipam/services/?limit=100`, following `next` pages until exhausted. Each unique parent device or virtual machine is fetched once and reused for its sibling services, contributing the cached `site`, `role`, `tenant`, `platform`, `status`, and `description` fields. Tokens starting with `nbt_` are sent as `Authorization: Bearer <token>`; all other tokens use `Authorization: Token <token>`. Downloaded services are filtered by `services.enabled` (case-insensitive, surrounding whitespace ignored); an empty list caches no NetBox services. When `discovery.ssh_tags` is configured, sync also fetches devices and VMs and adds an SSH entry for each active resource whose tag name or slug matches and which has a primary IP. The NetBox token then needs read access to the device and virtual-machine endpoints. Generated SSH entries use TCP port 22 and do not depend on `services.enabled`. A successful sync prints `Connected to NetBox`, `Found N services`, and `Cache updated`.
 
 When some servers fail — including a missing credentials entry — `sync` still writes the services fetched from the servers that succeeded, prints `Connected to NetBox (partial)` with the same `Found N services` / `Cache updated` lines, warns on standard error, and exits non-zero. When every server fails, the cache is left untouched and the combined error is returned.
 

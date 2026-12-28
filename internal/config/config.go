@@ -12,13 +12,14 @@ import (
 )
 
 type Config struct {
-	NetBox   NetBoxConfig   `yaml:"netbox"`
-	Services ServicesConfig `yaml:"services"`
-	SSH      SSHConfig      `yaml:"ssh"`
-	Cache    CacheConfig    `yaml:"cache"`
-	Ping     PingConfig     `yaml:"ping"`
-	Launcher LauncherConfig `yaml:"launcher"`
-	Filters  []FilterPreset `yaml:"filters"`
+	NetBox    NetBoxConfig    `yaml:"netbox"`
+	Services  ServicesConfig  `yaml:"services"`
+	Discovery DiscoveryConfig `yaml:"discovery"`
+	SSH       SSHConfig       `yaml:"ssh"`
+	Cache     CacheConfig     `yaml:"cache"`
+	Ping      PingConfig      `yaml:"ping"`
+	Launcher  LauncherConfig  `yaml:"launcher"`
+	Filters   []FilterPreset  `yaml:"filters"`
 }
 
 type NetBoxConfig struct {
@@ -33,6 +34,10 @@ type NetBoxServer struct {
 
 type ServicesConfig struct {
 	Enabled []string `yaml:"enabled"`
+}
+
+type DiscoveryConfig struct {
+	SSHTags []string `yaml:"ssh_tags"`
 }
 
 type SSHConfig struct {
@@ -57,12 +62,13 @@ type LauncherConfig struct {
 }
 
 type rawConfig struct {
-	NetBox   NetBoxConfig   `yaml:"netbox"`
-	Services ServicesConfig `yaml:"services"`
-	SSH      SSHConfig      `yaml:"ssh"`
-	Ping     PingConfig     `yaml:"ping"`
-	Filters  []FilterPreset `yaml:"filters"`
-	Launcher struct {
+	NetBox    NetBoxConfig    `yaml:"netbox"`
+	Services  ServicesConfig  `yaml:"services"`
+	Discovery DiscoveryConfig `yaml:"discovery"`
+	SSH       SSHConfig       `yaml:"ssh"`
+	Ping      PingConfig      `yaml:"ping"`
+	Filters   []FilterPreset  `yaml:"filters"`
+	Launcher  struct {
 		InfoPanelOpenByDefault *bool `yaml:"info_panel_open_by_default"`
 	} `yaml:"launcher"`
 	Cache struct {
@@ -172,7 +178,7 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 
-	return Config{NetBox: NetBoxConfig{Servers: servers}, Services: raw.Services, SSH: raw.SSH, Cache: CacheConfig{TTL: ttl}, Ping: PingConfig{Count: pingCount}, Launcher: LauncherConfig{InfoPanelOpenByDefault: launcherInfoPanelOpenByDefault}, Filters: filters}, nil
+	return Config{NetBox: NetBoxConfig{Servers: servers}, Services: raw.Services, Discovery: raw.Discovery, SSH: raw.SSH, Cache: CacheConfig{TTL: ttl}, Ping: PingConfig{Count: pingCount}, Launcher: LauncherConfig{InfoPanelOpenByDefault: launcherInfoPanelOpenByDefault}, Filters: filters}, nil
 }
 
 // SSHFor returns the SSH configuration effective for the named NetBox server.

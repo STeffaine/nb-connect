@@ -9,7 +9,7 @@ import (
 )
 
 func TestLoad(t *testing.T) {
-	path := writeFile(t, "config.yaml", "netbox:\n  servers:\n    - name: production\n      url: \" https://netbox.example.test/ \"\nservices:\n  enabled: [sshd, https]\nssh:\n  default_user: ops\n  keys:\n    ops:\n      identity_file: /home/ops/.ssh/id_ops\ncache:\n  ttl: 30m\nping:\n  count: 2\nlauncher:\n  info_panel_open_by_default: false\n")
+	path := writeFile(t, "config.yaml", "netbox:\n  servers:\n    - name: production\n      url: \" https://netbox.example.test/ \"\nservices:\n  enabled: [sshd, https]\ndiscovery:\n  ssh_tags: [ssh, admin-access]\nssh:\n  default_user: ops\n  keys:\n    ops:\n      identity_file: /home/ops/.ssh/id_ops\ncache:\n  ttl: 30m\nping:\n  count: 2\nlauncher:\n  info_panel_open_by_default: false\n")
 
 	configuration, err := Load(path)
 	if err != nil {
@@ -35,6 +35,9 @@ func TestLoad(t *testing.T) {
 	}
 	if strings.Join(configuration.Services.Enabled, ",") != "sshd,https" {
 		t.Fatalf("Enabled = %v", configuration.Services.Enabled)
+	}
+	if strings.Join(configuration.Discovery.SSHTags, ",") != "ssh,admin-access" {
+		t.Fatalf("Discovery.SSHTags = %v", configuration.Discovery.SSHTags)
 	}
 }
 

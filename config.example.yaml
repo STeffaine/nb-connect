@@ -33,6 +33,13 @@ services:
     - sshd
     # - telnet
 
+# Optionally create SSH entries for tagged active devices and virtual machines.
+# A matching resource must have a primary IP. Matching uses tag name or slug.
+# These entries are added alongside enabled NetBox services and use port 22.
+# discovery:
+#   ssh_tags:
+#     - ssh
+
 ssh:
   # Global SSH settings, used by every NetBox server without its own ssh block.
   # default_user is used verbatim as the SSH login name. It is practically

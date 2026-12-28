@@ -87,6 +87,48 @@ func (client *Client) Services(ctx context.Context) ([]Service, error) {
 	return services, nil
 }
 
+func (client *Client) SSHHosts(ctx context.Context, tags []string) ([]Service, error) {
+	devices, err := client.taggedSSHHosts(ctx, "/api/dcim/devices/?limit=100", tags, false)
+	if err != nil {
+		return nil, fmt.Errorf("query NetBox devices for SSH tags: %w", err)
+	}
+	virtualMachines, err := client.taggedSSHHosts(ctx, "/api/virtualization/virtual-machines/?limit=100", tags, true)
+	if err != nil {
+		return nil, fmt.Errorf("query NetBox virtual machines for SSH tags: %w", err)
+	}
+	return append(devices, virtualMachines...), nil
+}
+
+func (client *Client) taggedSSHHosts(ctx context.Context, path string, tags []string, virtualMachine bool) ([]Service, error) {
+	next := path
+	var services []Service
+	for next != "" {
+		request, err := client.newRequest(ctx, http.MethodGet, next)
+		if err != nil {
+			return nil, err
+		}
+		statusCode, status, body, err := client.do(request)
+		if err != nil {
+			return nil, err
+		}
+		if statusCode < 200 || statusCode >= 300 {
+			return nil, fmt.Errorf("unexpected status %s: %s", status, body)
+		}
+
+		var page targetPage
+		if err := json.Unmarshal(body, &page); err != nil {
+			return nil, fmt.Errorf("decode response: %w", err)
+		}
+		for _, target := range page.Results {
+			if service, ok := target.sshService(tags, virtualMachine); ok {
+				services = append(services, service)
+			}
+		}
+		next = page.Next
+	}
+	return services, nil
+}
+
 func (client *Client) serviceFromRecord(ctx context.Context, record serviceRecord, parentMetadata map[string]targetMetadata) (Service, error) {
 	service := record.toService()
 	parentURL := record.parentURL()
@@ -176,6 +218,70 @@ type servicePage struct {
 	Results []serviceRecord `json:"results"`
 }
 
+type targetPage struct {
+	Next    string         `json:"next"`
+	Results []targetRecord `json:"results"`
+}
+
+type targetRecord struct {
+	Name        string        `json:"name"`
+	Status      statusChoice  `json:"status"`
+	Tags        []namedObject `json:"tags"`
+	PrimaryIP   ipAddress     `json:"primary_ip"`
+	PrimaryIP4  ipAddress     `json:"primary_ip4"`
+	PrimaryIP6  ipAddress     `json:"primary_ip6"`
+	Site        namedObject   `json:"site"`
+	Role        namedObject   `json:"role"`
+	Tenant      namedObject   `json:"tenant"`
+	Platform    namedObject   `json:"platform"`
+	Description textValue     `json:"description"`
+}
+
+func (target targetRecord) sshService(tags []string, virtualMachine bool) (Service, bool) {
+	if !strings.EqualFold(strings.TrimSpace(target.Status.text()), "active") || !hasMatchingTag(target.Tags, tags) {
+		return Service{}, false
+	}
+	primaryIP := target.PrimaryIP.Address
+	if primaryIP == "" {
+		primaryIP = target.PrimaryIP4.Address
+	}
+	if primaryIP == "" {
+		primaryIP = target.PrimaryIP6.Address
+	}
+	if strings.TrimSpace(target.Name) == "" || strings.TrimSpace(primaryIP) == "" {
+		return Service{}, false
+	}
+
+	service := Service{
+		Name: "ssh", Protocol: "tcp", Ports: []int{22}, IPs: []string{primaryIP},
+		Site: target.Site.text(), Role: target.Role.text(), Tenant: target.Tenant.text(),
+		Platform: target.Platform.text(), Description: target.Description.text(), Status: target.Status.text(),
+	}
+	for _, tag := range target.Tags {
+		if name := tag.text(); name != "" {
+			service.Tags = append(service.Tags, name)
+		}
+	}
+	if virtualMachine {
+		service.VM = target.Name
+	} else {
+		service.Device = target.Name
+	}
+	return service, true
+}
+
+func hasMatchingTag(tags []namedObject, wanted []string) bool {
+	for _, tag := range tags {
+		for _, name := range wanted {
+			name = strings.TrimSpace(name)
+			if name != "" && (strings.EqualFold(tag.text(), name) || strings.EqualFold(tag.Slug, name)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 type serviceRecord struct {
 	Name           string         `json:"name"`
 	Protocol       protocolChoice `json:"protocol"`
@@ -229,7 +335,7 @@ func (object namedObject) text() string {
 }
 
 type textValue struct {
-	value string
+	value  string
 	object namedObject
 }
 

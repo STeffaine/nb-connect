@@ -118,6 +118,7 @@ func newRootCommand(deps dependencies) *cobra.Command {
 			}
 		}
 		var services []netbox.Service
+		var sshHosts []netbox.Service
 		var syncErrs []error
 		succeeded := 0
 		for _, server := range serversToSync {
@@ -155,16 +156,31 @@ func newRootCommand(deps dependencies) *cobra.Command {
 				syncErrs = append(syncErrs, fmt.Errorf("query NetBox server %q: %w", server.Name, err))
 				continue
 			}
+			var serverSSHHosts []netbox.Service
+			if len(configuration.Discovery.SSHTags) > 0 {
+				serverSSHHosts, err = client.SSHHosts(ctx, configuration.Discovery.SSHTags)
+				if err != nil {
+					if serverFilter != "" {
+						return nil, fmt.Errorf("query NetBox server %q: %w", server.Name, err)
+					}
+					syncErrs = append(syncErrs, fmt.Errorf("query NetBox server %q: %w", server.Name, err))
+					continue
+				}
+			}
 			for index := range serverServices {
 				serverServices[index].Server = server.Name
 			}
+			for index := range serverSSHHosts {
+				serverSSHHosts[index].Server = server.Name
+			}
 			services = append(services, serverServices...)
+			sshHosts = append(sshHosts, serverSSHHosts...)
 			succeeded++
 		}
 		if len(syncErrs) > 0 && succeeded == 0 {
 			return nil, errors.Join(syncErrs...)
 		}
-		services = filterServices(services, configuration.Services.Enabled)
+		services = append(filterServices(services, configuration.Services.Enabled), sshHosts...)
 		// When syncing a single server, keep other servers' cached services intact.
 		if serverFilter != "" {
 			if existing, err := (cache.Store{Path: serviceCachePath}).Read(); err == nil {

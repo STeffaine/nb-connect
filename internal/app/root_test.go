@@ -264,6 +264,51 @@ func TestRunSyncFetchesAndCachesServices(t *testing.T) {
 	}
 }
 
+func TestSyncAddsTaggedActiveSSHHostsAlongsideEnabledServices(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		response.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/api/status/":
+			response.WriteHeader(http.StatusOK)
+		case "/api/ipam/services/":
+			_, _ = response.Write([]byte(`{"next":null,"results":[{"name":"https","protocol":"tcp","ports":[443],"ipaddresses":[{"address":"192.0.2.20/24"}],"device":{"name":"web-01"}}]}`))
+		case "/api/dcim/devices/":
+			_, _ = response.Write([]byte(`{"next":null,"results":[{"name":"router-01","status":{"value":"active","label":"Active"},"tags":[{"name":"ssh"}],"primary_ip":{"address":"192.0.2.10/24"}}]}`))
+		case "/api/virtualization/virtual-machines/":
+			_, _ = response.Write([]byte(`{"next":null,"results":[{"name":"vm-01","status":"active","tags":[{"slug":"ssh"}],"primary_ip":{"address":"192.0.2.11/24"}}]}`))
+		default:
+			t.Fatalf("unexpected request path %q", request.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	directory := t.TempDir()
+	configPath := writeTestFile(t, directory, "config.yaml", "netbox:\n  servers:\n    - name: production\n      url: "+server.URL+"\nservices:\n  enabled: [https]\ndiscovery:\n  ssh_tags: [ssh]\n")
+	credentialsPath := writeTestFile(t, directory, "credentials.yaml", "netbox:\n  servers:\n    production:\n      token: example-token\n")
+	cachePath := filepath.Join(directory, "services.json")
+
+	var output bytes.Buffer
+	if err := Run(context.Background(), []string{"--config", configPath, "--credentials", credentialsPath, "--cache", cachePath, "sync"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := (cache.Store{Path: cachePath}).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Services) != 3 {
+		t.Fatalf("cached entries = %#v, want one NetBox service and two tagged SSH hosts", snapshot.Services)
+	}
+	if snapshot.Services[0].Name != "https" || snapshot.Services[1].Device != "router-01" || snapshot.Services[2].VM != "vm-01" {
+		t.Fatalf("cached entries = %#v", snapshot.Services)
+	}
+	if got := snapshot.Services[1].Endpoints()[0]; got != "192.0.2.10:22" {
+		t.Fatalf("device endpoint = %q", got)
+	}
+	if got := snapshot.Services[2].Endpoints()[0]; got != "192.0.2.11:22" {
+		t.Fatalf("VM endpoint = %q", got)
+	}
+}
+
 func TestFilterServices(t *testing.T) {
 	services := []netbox.Service{{Name: "sshd"}, {Name: "https"}, {Name: "telnet"}}
 	filtered := filterServices(services, []string{" SSHD ", "TELNET"})
